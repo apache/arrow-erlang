@@ -18,9 +18,10 @@
 name: PR comment
 
 on: # zizmor: ignore[dangerous-triggers]
-  pull_request_target:
+  workflow_run:
+    workflows: [PR comment trigger]
     types:
-      - opened
+      - completed
 
 permissions:
   contents: read
@@ -30,25 +31,29 @@ permissions:
 jobs:
   preview-url:
     name: Preview URL
-    if: github.event.pull_request.head.repo.full_name != 'apache/arrow-erlang'
     runs-on: ubuntu-latest
+    if: github.actor != 'dependabot[bot]'
     steps:
       - name: Comment
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_REPOSITORY: ${{ github.event.pull_request.base.repo.full_name }}
-          FORK_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-          PR_NUMBER: ${{ github.event.number }}
+          PR_REPOSITORY: ${{ github.event.workflow_run.repository.full_name }}
+          FORK_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           configure_url="https://github.com/apache/arrow-erlang/blob/main/CONTRIBUTING.md#forks"
           fork_owner=${FORK_REPOSITORY%/*}
           fork_repository=${FORK_REPOSITORY#*/}
+          pr_number=$(
+            gh api --paginate -X GET /repos/${PR_REPOSITORY}/pulls -f state=open |
+            jq -r --arg sha ${HEAD_SHA} '.[] | select(.head.sha == $sha) | .number'
+          )
           {
             echo "Preview URL: https://${fork_owner}.github.io/${fork_repository}"
             echo ""
             echo "If the preview URL doesn't work, you may have forgotten to configure your fork repository for preview."
             echo "See ${configure_url} for instructions on how to configure."
           } | tee body.md
-          gh pr comment ${PR_NUMBER} \
+          gh pr comment ${pr_number} \
             --body-file body.md \
             --repo ${PR_REPOSITORY}
